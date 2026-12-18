@@ -26,6 +26,10 @@ enum PreviewRenderer {
             ("result", { view in
                 view.showResult(sampleResult, isError: false)
             }),
+            ("result-explain", { view in
+                view.showLoading(action: .explain)
+                view.showResult(sampleResult, isError: false)
+            }),
             ("result-long", { view in
                 view.showResult(longResult, isError: false)
             }),

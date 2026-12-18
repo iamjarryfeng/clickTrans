@@ -1,6 +1,6 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let popupController = PopupController()
     private var settingsController: SettingsWindowController?
@@ -57,11 +57,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 button.image?.isTemplate = true
             }
         }
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
         rebuildMenu()
     }
 
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        populateMenu(menu)
+    }
+
     private func rebuildMenu() {
-        let menu = NSMenu()
+        guard let menu = statusItem?.menu else { return }
+        populateMenu(menu)
+    }
+
+    private func populateMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
 
         let enableItem = NSMenuItem(title: "启用划词", action: #selector(toggleEnabled), keyEquivalent: "")
         enableItem.target = self
@@ -79,8 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsItem.target = self
         menu.addItem(settingsItem)
 
-        let accessItem = NSMenuItem(title: "辅助功能授权…", action: #selector(openAccessibility), keyEquivalent: "")
+        let trusted = SelectionGrabber.isTrusted()
+        let accessItem = NSMenuItem(
+            title: trusted ? "辅助功能：已授权" : "辅助功能：未授权 — 去授权…",
+            action: #selector(openAccessibility),
+            keyEquivalent: ""
+        )
         accessItem.target = self
+        accessItem.state = trusted ? .on : .off
         menu.addItem(accessItem)
 
         menu.addItem(.separator())
@@ -89,7 +107,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
-        statusItem.menu = menu
         statusItem.button?.appearsDisabled = !isEnabled
     }
 

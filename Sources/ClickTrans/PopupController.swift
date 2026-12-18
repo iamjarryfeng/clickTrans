@@ -31,6 +31,8 @@ final class PopupContentView: NSVisualEffectView {
     private var snippetHeight: CGFloat = 18
     private var measuredTextHeight: CGFloat = 20
     private var displayedBodyHeight: CGFloat = 20
+    private var hasResult = false
+    private var scrollToBottomRequested = false
 
     // Header toolbar
     private let pinButton = NSButton()
@@ -94,6 +96,9 @@ final class PopupContentView: NSVisualEffectView {
         configurePillButton(translateButton, title: "翻译", action: #selector(translateClicked))
         configurePillButton(explainButton, title: "解释", action: #selector(explainClicked))
         configurePillButton(googleAskButton, title: "Google", action: #selector(googleClicked))
+        translateButton.toolTip = "翻译选中文字"
+        explainButton.toolTip = "解释选中文字"
+        googleAskButton.toolTip = "在 Google 中搜索"
 
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -165,13 +170,21 @@ final class PopupContentView: NSVisualEffectView {
         let config = ConfigManager.shared.config
         let accent = NSColor(hex: config.accentColor) ?? .controlAccentColor
         let pillFont = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        // Lighten accent text on dark surfaces so the tinted button stays legible.
+        let accentText = isDark ? (accent.blended(withFraction: 0.38, of: .white) ?? accent) : accent
 
         stylePill(translateButton, title: "翻译", background: accent, foreground: .white, font: pillFont)
-        stylePill(explainButton, title: "解释", background: accent.withAlphaComponent(0.15), foreground: accent, font: pillFont)
+        stylePill(explainButton, title: "解释", background: accent.withAlphaComponent(isDark ? 0.22 : 0.15), foreground: accentText, font: pillFont)
         stylePill(googleAskButton, title: "Google", background: NSColor.labelColor.withAlphaComponent(0.07), foreground: .labelColor, font: pillFont)
 
-        pinButton.contentTintColor = isPinned ? accent : .secondaryLabelColor
+        pinButton.contentTintColor = isPinned ? accentText : .secondaryLabelColor
         separator.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyStyle()
     }
 
     private func stylePill(_ button: NSButton, title: String, background: NSColor, foreground: NSColor, font: NSFont) {
@@ -188,6 +201,9 @@ final class PopupContentView: NSVisualEffectView {
     func showAsk(snippet: String) {
         mode = .ask
         activeAction = .translate
+        hasResult = false
+        scrollToBottomRequested = false
+        resetCopyButtonState()
         snippetLabel.stringValue = snippet
         let font = NSFont.systemFont(ofSize: 13)
         let rect = (snippet as NSString).boundingRect(
@@ -204,14 +220,19 @@ final class PopupContentView: NSVisualEffectView {
     func showLoading(action: AIAction) {
         mode = .loading
         activeAction = action
+        hasResult = false
+        scrollToBottomRequested = false
+        resetCopyButtonState()
         textView.textStorage?.setAttributedString(NSAttributedString(string: ""))
         spinner.startAnimation(nil)
         updateVisibility()
         needsLayout = true
     }
 
-    func showResult(_ text: String, isError: Bool) {
+    func showResult(_ text: String, isError: Bool, followTail: Bool = false) {
         mode = .result
+        hasResult = !isError
+        if followTail { scrollToBottomRequested = true }
         spinner.stopAnimation(nil)
         let config = ConfigManager.shared.config
         let fontSize = CGFloat(max(11, min(24, config.fontSize)))
@@ -236,6 +257,7 @@ final class PopupContentView: NSVisualEffectView {
         let accent = NSColor(hex: ConfigManager.shared.config.accentColor) ?? .controlAccentColor
         pinButton.image = symbolImage(pinned ? "pin.fill" : "pin", size: 13)
         pinButton.contentTintColor = pinned ? accent : .secondaryLabelColor
+        pinButton.toolTip = pinned ? "取消固定" : "固定弹窗"
     }
 
     /// Re-apply font/accent after the config changed and re-measure the result text.
@@ -248,10 +270,12 @@ final class PopupContentView: NSVisualEffectView {
 
     private func updateVisibility() {
         let showHeader = mode != .ask
-        for view in [pinButton, copyButton, googleButton, closeButton, separator] as [NSView] {
+        for view in [pinButton, googleButton, closeButton, separator] as [NSView] {
             view.isHidden = !showHeader
         }
-        replaceButton.isHidden = !(showHeader && activeAction == .translate)
+        // Copy / replace only make sense once an actual result exists.
+        copyButton.isHidden = !(showHeader && hasResult)
+        replaceButton.isHidden = !(showHeader && activeAction == .translate && hasResult)
         let isAsk = mode == .ask
         snippetLabel.isHidden = !isAsk
         translateButton.isHidden = !isAsk
@@ -314,8 +338,13 @@ final class PopupContentView: NSVisualEffectView {
             let docHeight = max(measuredTextHeight, displayedBodyHeight)
             textView.frame = NSRect(x: 0, y: 0, width: bodyWidth, height: docHeight)
             scrollView.frame = NSRect(x: inset, y: bodyY, width: bodyWidth, height: displayedBodyHeight)
-            // Keep the first line visible while streaming.
-            if scrollView.contentView.bounds.origin.y > 0 && displayedBodyHeight >= measuredTextHeight {
+            // Follow the tail while streaming; reset to top if content shrinks to fit.
+            if scrollToBottomRequested {
+                let maxY = max(0, docHeight - displayedBodyHeight)
+                scrollView.contentView.scroll(to: NSPoint(x: 0, y: maxY))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+                scrollToBottomRequested = false
+            } else if displayedBodyHeight >= measuredTextHeight && scrollView.contentView.bounds.origin.y > 0 {
                 scrollView.contentView.scroll(to: .zero)
             }
         }
@@ -325,10 +354,11 @@ final class PopupContentView: NSVisualEffectView {
     private func layoutHeader(width W: CGFloat) {
         let y: CGFloat = 5
         let size: CGFloat = 24
-        pinButton.frame = NSRect(x: 10, y: y, width: size, height: size)
-        copyButton.frame = NSRect(x: 10 + 28, y: y, width: size, height: size)
-        replaceButton.frame = NSRect(x: 10 + 28 * 2, y: y, width: size, height: size)
-        googleButton.frame = NSRect(x: 10 + 28 * 3, y: y, width: size, height: size)
+        // Lay out only the visible leading buttons so hiding "replace" leaves no gap.
+        let leading = [pinButton, copyButton, replaceButton, googleButton].filter { !$0.isHidden }
+        for (index, button) in leading.enumerated() {
+            button.frame = NSRect(x: 10 + 28 * CGFloat(index), y: y, width: size, height: size)
+        }
         closeButton.frame = NSRect(x: W - 10 - size, y: y, width: size, height: size)
         separator.frame = NSRect(x: 0, y: headerHeight, width: W, height: 1)
     }
@@ -348,9 +378,13 @@ final class PopupContentView: NSVisualEffectView {
         copyButton.contentTintColor = .systemGreen
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             guard let self, self.mode != .ask else { return }
-            self.copyButton.image = self.symbolImage("doc.on.doc", size: 13)
-            self.copyButton.contentTintColor = .secondaryLabelColor
+            self.resetCopyButtonState()
         }
+    }
+
+    private func resetCopyButtonState() {
+        copyButton.image = symbolImage("doc.on.doc", size: 13)
+        copyButton.contentTintColor = .secondaryLabelColor
     }
 }
 
@@ -499,7 +533,7 @@ final class PopupController {
         AIClient.shared.stream(action: action, text: text, onDelta: { [weak self] piece in
             guard let self else { return }
             self.resultText += piece
-            self.content.showResult(self.resultText, isError: false)
+            self.content.showResult(self.resultText, isError: false, followTail: true)
             self.resizePanel(to: self.content.preferredContentSize())
         }, onComplete: { [weak self] result in
             guard let self, self.panel.isVisible else { return }
