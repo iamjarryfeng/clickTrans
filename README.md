@@ -66,10 +66,18 @@
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/images/settings.png" width="480" alt="ClickTrans 设置窗口"><br>
-  <sub>设置窗口：AI 服务、语言、触发方式、外观与禁用应用</sub>
-</p>
+<table>
+  <tr>
+    <td align="center"><b>设置窗口（浅色）</b></td>
+    <td align="center"><b>设置窗口（深色）</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-light.png" width="380" alt="ClickTrans 设置窗口（浅色）"></td>
+    <td><img src="docs/images/settings-dark.png" width="380" alt="ClickTrans 设置窗口（深色）"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>设置窗口：AI 服务、语言、触发方式、外观与禁用应用</sub></p>
 
 ## 🚀 快速开始
 
@@ -172,7 +180,7 @@ ClickTrans 通过模拟一次 `⌘C` 读取任意 App 中选中的文字（读�
 | `autoAction` | String | `ask` | `ask` 显示按钮 / `translate` 自动翻译 / `explain` 自动解释 |
 | `fontSize` | Number | `14.5` | 结果正文字号（11–24） |
 | `lineSpacing` | Number | `5` | 结果行距（0–14） |
-| `accentColor` | String | `0A84FF` | 强调色，6 位十六进制 RGB |
+| `accentColor` | String | `E0407C` | 强调色，6 位十六进制 RGB |
 | `blacklist` | String[] | `[]` | 不触发划词的应用 Bundle ID 列表 |
 | `maxTokens` | Number | `4096` | 每次请求的最大输出 token 数 |
 
@@ -180,7 +188,7 @@ ClickTrans 通过模拟一次 `⌘C` 读取任意 App 中选中的文字（读�
 
 ```json
 {
-  "accentColor": "0A84FF",
+  "accentColor": "E0407C",
   "apiKey": "sk-ant-...",
   "autoAction": "ask",
   "baseURL": "https://api.anthropic.com",

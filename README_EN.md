@@ -66,10 +66,18 @@
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/images/settings.png" width="480" alt="ClickTrans settings window"><br>
-  <sub>Settings window: AI service, languages, triggers, appearance, and blacklist</sub>
-</p>
+<table>
+  <tr>
+    <td align="center"><b>Settings (light)</b></td>
+    <td align="center"><b>Settings (dark)</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/settings-light.png" width="380" alt="ClickTrans settings window (light)"></td>
+    <td><img src="docs/images/settings-dark.png" width="380" alt="ClickTrans settings window (dark)"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Settings window: AI service, languages, triggers, appearance, and blacklist</sub></p>
 
 ## 🚀 Quick Start
 
@@ -168,7 +176,7 @@ Settings live in `~/.config/clicktrans/config.json` (directory `700`, file `600`
 | `autoAction` | String | `ask` | `ask` shows buttons / `translate` / `explain` run immediately |
 | `fontSize` | Number | `14.5` | Result font size (11–24) |
 | `lineSpacing` | Number | `5` | Result line spacing (0–14) |
-| `accentColor` | String | `0A84FF` | Accent color as 6-digit hex RGB |
+| `accentColor` | String | `E0407C` | Accent color as 6-digit hex RGB |
 | `blacklist` | String[] | `[]` | Bundle IDs where selection-triggering is disabled |
 | `maxTokens` | Number | `4096` | Max output tokens per request |
 
@@ -176,7 +184,7 @@ Example:
 
 ```json
 {
-  "accentColor": "0A84FF",
+  "accentColor": "E0407C",
   "apiKey": "sk-ant-...",
   "autoAction": "ask",
   "baseURL": "https://api.anthropic.com",

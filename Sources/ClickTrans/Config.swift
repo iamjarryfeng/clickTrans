@@ -44,7 +44,7 @@ struct Config: Codable {
     var autoAction: String
     var fontSize: Double
     var lineSpacing: Double
-    /// Hex RGB, e.g. "0A84FF"
+    /// Hex RGB, e.g. "E0407C"
     var accentColor: String
     var blacklist: [String]
     var maxTokens: Int?
@@ -88,7 +88,7 @@ struct Config: Codable {
             autoAction: "ask",
             fontSize: 14.5,
             lineSpacing: 5.0,
-            accentColor: "0A84FF",
+            accentColor: "E0407C",
             blacklist: [],
             maxTokens: 4096
         )
@@ -216,7 +216,7 @@ extension NSColor {
     }
 
     var hexString: String {
-        guard let c = usingColorSpace(.sRGB) else { return "0A84FF" }
+        guard let c = usingColorSpace(.sRGB) else { return "E0407C" }
         let r = Int(round(c.redComponent * 255))
         let g = Int(round(c.greenComponent * 255))
         let b = Int(round(c.blueComponent * 255))

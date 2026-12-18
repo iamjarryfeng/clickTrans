@@ -62,19 +62,23 @@ enum PreviewRenderer {
                 }
             }
 
-            // Settings window.
+            // Settings window (framed like a real window on an opaque backdrop).
             let controller = SettingsWindowController()
             controller.loadValues()
             if let window = controller.window, let content = window.contentView {
                 window.appearance = NSAppearance(named: appearanceID)
                 content.layoutSubtreeIfNeeded()
                 content.displayIfNeeded()
-                let size = content.bounds.size
-                if let rep = capture(content, dark: appearanceName == "dark"),
-                   let data = rep.representation(using: .png, properties: [:]) {
+                if let contentRep = cachedContentRep(content),
+                   let image = composeSettingsWindow(
+                    content: contentRep,
+                    contentSize: content.bounds.size,
+                    dark: appearanceName == "dark"
+                   ),
+                   let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
                     let url = dir.appendingPathComponent("settings-\(appearanceName).png")
                     try? data.write(to: url)
-                    print("wrote \(url.path) (\(Int(size.width))x\(Int(size.height)))")
+                    print("wrote \(url.path) (\(image.width)x\(image.height))")
                 }
             }
             controller.window?.close()
@@ -222,25 +226,180 @@ enum PreviewRenderer {
         CGImageDestinationFinalize(destination)
     }
 
-    private static func capture(_ view: NSView, dark: Bool) -> NSBitmapImageRep? {
-        let bounds = view.bounds
-        guard let content = view.bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
-        view.cacheDisplay(in: bounds, to: content)
+    private static func cachedContentRep(_ view: NSView) -> NSBitmapImageRep? {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep
+    }
 
-        let size = bounds.size
-        let image = NSImage(size: size)
-        image.lockFocus()
+    /// Composite the cached (transparent-backed) view onto an opaque backdrop.
+    private static func capture(_ view: NSView, dark: Bool) -> NSBitmapImageRep? {
+        guard let content = cachedContentRep(view) else { return nil }
+        let size = view.bounds.size
+        let pixelWidth = max(content.pixelsWide, Int(size.width))
+        let pixelHeight = max(content.pixelsHigh, Int(size.height))
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                data: nil,
+                width: pixelWidth,
+                height: pixelHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        ctx.scaleBy(x: CGFloat(pixelWidth) / size.width, y: CGFloat(pixelHeight) / size.height)
         // The popover material is drawn by the window server, so composite the
         // cached content onto an opaque stand-in background.
-        let background: NSColor = dark
-            ? NSColor(calibratedWhite: 0.17, alpha: 1)
-            : NSColor(calibratedWhite: 0.98, alpha: 1)
-        background.setFill()
-        NSRect(origin: .zero, size: size).fill()
-        content.draw(in: NSRect(origin: .zero, size: size))
-        image.unlockFocus()
+        let background = dark
+            ? CGColor(srgbRed: 0.17, green: 0.17, blue: 0.18, alpha: 1)
+            : CGColor(srgbRed: 0.98, green: 0.98, blue: 0.98, alpha: 1)
+        ctx.setFillColor(background)
+        ctx.fill(CGRect(origin: .zero, size: size))
 
-        guard let tiff = image.tiffRepresentation else { return nil }
-        return NSBitmapImageRep(data: tiff)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        content.draw(in: CGRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let image = ctx.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: image)
+    }
+
+    /// Frames the settings content inside a macOS-style window (title bar with
+    /// traffic lights, rounded corners, drop shadow) on an opaque branded
+    /// backdrop, so the README screenshot looks right on light and dark pages.
+    private static func composeSettingsWindow(content: NSBitmapImageRep, contentSize: NSSize, dark: Bool) -> CGImage? {
+        let margin: CGFloat = 40
+        let titleBarHeight: CGFloat = 38
+        let windowWidth = contentSize.width
+        let windowHeight = contentSize.height + titleBarHeight
+        let canvasWidth = windowWidth + margin * 2
+        let canvasHeight = windowHeight + margin * 2
+
+        let canvas = NSImage(size: NSSize(width: canvasWidth, height: canvasHeight))
+        canvas.lockFocus()
+        guard let graphicsContext = NSGraphicsContext.current else {
+            canvas.unlockFocus()
+            return nil
+        }
+        let ctx = graphicsContext.cgContext
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+        // Opaque backdrop: warm cream → soft rose (light) or deep plum (dark).
+        let backdropColors: [CGColor] = dark
+            ? [
+                CGColor(srgbRed: 0.145, green: 0.105, blue: 0.22, alpha: 1),
+                CGColor(srgbRed: 0.26, green: 0.13, blue: 0.27, alpha: 1),
+            ]
+            : [
+                CGColor(srgbRed: 1.0, green: 0.945, blue: 0.902, alpha: 1),
+                CGColor(srgbRed: 0.984, green: 0.882, blue: 0.925, alpha: 1),
+            ]
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: backdropColors as CFArray, locations: [0, 1]) {
+            ctx.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: 0, y: canvasHeight),
+                end: CGPoint(x: canvasWidth, y: 0),
+                options: []
+            )
+        }
+
+        let windowRect = CGRect(x: margin, y: margin, width: windowWidth, height: windowHeight)
+        let radius: CGFloat = 12
+        let windowPath = CGPath(roundedRect: windowRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+
+        // Window shadow + body.
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: dark ? -12 : -10),
+            blur: dark ? 40 : 34,
+            color: dark
+                ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.55)
+                : CGColor(srgbRed: 0.35, green: 0.12, blue: 0.2, alpha: 0.22)
+        )
+        ctx.setFillColor(dark
+            ? CGColor(srgbRed: 0.122, green: 0.122, blue: 0.14, alpha: 1)
+            : CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.addPath(windowPath)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        // Title bar.
+        ctx.saveGState()
+        ctx.addPath(windowPath)
+        ctx.clip()
+        let titleBarRect = CGRect(x: windowRect.minX, y: windowRect.maxY - titleBarHeight, width: windowWidth, height: titleBarHeight)
+        ctx.setFillColor(dark
+            ? CGColor(srgbRed: 0.173, green: 0.173, blue: 0.196, alpha: 1)
+            : CGColor(srgbRed: 0.953, green: 0.953, blue: 0.965, alpha: 1))
+        ctx.fill(titleBarRect)
+        ctx.setFillColor(dark
+            ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.08)
+            : CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.09))
+        ctx.fill(CGRect(x: windowRect.minX, y: titleBarRect.minY, width: windowWidth, height: 1))
+
+        // Traffic lights.
+        let lights: [(CGFloat, CGFloat, CGFloat)] = [
+            (1.0, 0.373, 0.341),
+            (0.996, 0.737, 0.180),
+            (0.157, 0.784, 0.251),
+        ]
+        for (index, light) in lights.enumerated() {
+            let center = CGPoint(x: windowRect.minX + 20 + CGFloat(index) * 20, y: titleBarRect.midY)
+            ctx.setFillColor(CGColor(srgbRed: light.0, green: light.1, blue: light.2, alpha: 1))
+            ctx.addEllipse(in: CGRect(x: center.x - 6, y: center.y - 6, width: 12, height: 12))
+            ctx.fillPath()
+        }
+        ctx.restoreGState()
+
+        // Window title.
+        let titleAttributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: dark
+                ? NSColor(calibratedWhite: 0.85, alpha: 1)
+                : NSColor(calibratedWhite: 0.26, alpha: 1),
+        ]
+        let title = NSAttributedString(string: "ClickTrans 设置", attributes: titleAttributes)
+        let titleSize = title.size()
+        title.draw(at: CGPoint(
+            x: windowRect.midX - titleSize.width / 2,
+            y: titleBarRect.midY - titleSize.height / 2
+        ))
+
+        // Content area: first flatten the cached controls into a standalone
+        // NSImage via lockFocus (the same path that works for the popup
+        // views), then draw it inside the window frame.
+        let flattenFill: NSColor = dark
+            ? NSColor(srgbRed: 0.122, green: 0.122, blue: 0.14, alpha: 1)
+            : NSColor(calibratedWhite: 1, alpha: 1)
+        let flattened = NSImage(size: contentSize)
+        flattened.lockFocus()
+        flattenFill.setFill()
+        NSRect(origin: .zero, size: contentSize).fill()
+        content.draw(in: NSRect(origin: .zero, size: contentSize))
+        flattened.unlockFocus()
+
+        let contentRect = CGRect(x: windowRect.minX, y: windowRect.minY, width: windowWidth, height: contentSize.height)
+        ctx.saveGState()
+        ctx.addPath(windowPath)
+        ctx.clip()
+        flattened.draw(in: contentRect, from: .zero, operation: .sourceOver, fraction: 1)
+        ctx.restoreGState()
+
+        // Subtle window outline.
+        ctx.addPath(windowPath)
+        ctx.setStrokeColor(dark
+            ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.14)
+            : CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.12))
+        ctx.setLineWidth(1)
+        ctx.strokePath()
+
+        canvas.unlockFocus()
+
+        guard let tiff = canvas.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let cgImage = bitmap.cgImage else { return nil }
+        return cgImage
     }
 }

@@ -30,7 +30,7 @@ if not os.path.exists(path):
     base = env.get('ANTHROPIC_BASE_URL') or 'https://api.anthropic.com'
     model = env.get('ANTHROPIC_MODEL') or 'claude-opus-5-5'
     config = {
-        'accentColor': '0A84FF',
+        'accentColor': 'E0407C',
         'apiKey': token,
         'autoAction': 'ask',
         'baseURL': base,
