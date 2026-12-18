@@ -51,14 +51,23 @@ enum PreviewRenderer {
                 // A second pass lets the text view settle after its frame changed.
                 view.layoutSubtreeIfNeeded()
 
-                guard let rep = capture(view, dark: appearanceName == "dark") else {
+                guard let rep = cachedContentRep(view) else {
                     print("failed to render \(name)-\(appearanceName)")
                     continue
                 }
+                // Fixed-size canvas so every state image aligns in the README.
+                let canvas = NSSize(width: 440, height: max(168, size.height + 40))
+                guard let image = composeFrame(
+                    card: rep,
+                    cardSize: size,
+                    canvas: canvas,
+                    scale: 2,
+                    dark: appearanceName == "dark"
+                ) else { continue }
                 let url = dir.appendingPathComponent("\(name)-\(appearanceName).png")
-                if let data = rep.representation(using: .png, properties: [:]) {
+                if let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) {
                     try? data.write(to: url)
-                    print("wrote \(url.path) (\(Int(size.width))x\(Int(size.height)))")
+                    print("wrote \(url.path) (\(image.width)x\(image.height))")
                 }
             }
 
@@ -144,7 +153,7 @@ enum PreviewRenderer {
         exit(0)
     }
 
-    private static func composeFrame(card: NSBitmapImageRep, cardSize: NSSize, canvas: NSSize, scale: CGFloat) -> CGImage? {
+    private static func composeFrame(card: NSBitmapImageRep, cardSize: NSSize, canvas: NSSize, scale: CGFloat, dark: Bool = false) -> CGImage? {
         let widthPx = Int(canvas.width * scale)
         let heightPx = Int(canvas.height * scale)
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
@@ -160,12 +169,17 @@ enum PreviewRenderer {
         ctx.scaleBy(x: scale, y: scale)
         ctx.interpolationQuality = .high
 
-        // Soft neutral backdrop.
-        let backdropColors = [
-            CGColor(srgbRed: 0.965, green: 0.972, blue: 0.988, alpha: 1),
-            CGColor(srgbRed: 0.902, green: 0.916, blue: 0.953, alpha: 1),
-        ] as CFArray
-        if let gradient = CGGradient(colorsSpace: colorSpace, colors: backdropColors, locations: [0, 1]) {
+        // Soft backdrop: cool neutral (light) or deep plum (dark).
+        let backdropColors: [CGColor] = dark
+            ? [
+                CGColor(srgbRed: 0.145, green: 0.105, blue: 0.22, alpha: 1),
+                CGColor(srgbRed: 0.26, green: 0.13, blue: 0.27, alpha: 1),
+            ]
+            : [
+                CGColor(srgbRed: 0.965, green: 0.972, blue: 0.988, alpha: 1),
+                CGColor(srgbRed: 0.902, green: 0.916, blue: 0.953, alpha: 1),
+            ]
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: backdropColors as CFArray, locations: [0, 1]) {
             ctx.drawLinearGradient(
                 gradient,
                 start: CGPoint(x: 0, y: canvas.height),
@@ -184,10 +198,12 @@ enum PreviewRenderer {
         let clip = CGPath(roundedRect: cardRect, cornerWidth: 12, cornerHeight: 12, transform: nil)
 
         // Card body + drop shadow (the popover material itself is drawn by the
-        // window server, so use a flat light fill as stand-in).
+        // window server, so use a flat fill as stand-in).
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -6), blur: 18, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.20))
-        ctx.setFillColor(CGColor(srgbRed: 0.975, green: 0.976, blue: 0.985, alpha: 1))
+        ctx.setShadow(offset: CGSize(width: 0, height: -6), blur: 18, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: dark ? 0.45 : 0.20))
+        ctx.setFillColor(dark
+            ? CGColor(srgbRed: 0.165, green: 0.165, blue: 0.185, alpha: 1)
+            : CGColor(srgbRed: 0.975, green: 0.976, blue: 0.985, alpha: 1))
         ctx.addPath(clip)
         ctx.fillPath()
         ctx.restoreGState()
@@ -230,40 +246,6 @@ enum PreviewRenderer {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
         return rep
-    }
-
-    /// Composite the cached (transparent-backed) view onto an opaque backdrop.
-    private static func capture(_ view: NSView, dark: Bool) -> NSBitmapImageRep? {
-        guard let content = cachedContentRep(view) else { return nil }
-        let size = view.bounds.size
-        let pixelWidth = max(content.pixelsWide, Int(size.width))
-        let pixelHeight = max(content.pixelsHigh, Int(size.height))
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(
-                data: nil,
-                width: pixelWidth,
-                height: pixelHeight,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else { return nil }
-        ctx.scaleBy(x: CGFloat(pixelWidth) / size.width, y: CGFloat(pixelHeight) / size.height)
-        // The popover material is drawn by the window server, so composite the
-        // cached content onto an opaque stand-in background.
-        let background = dark
-            ? CGColor(srgbRed: 0.17, green: 0.17, blue: 0.18, alpha: 1)
-            : CGColor(srgbRed: 0.98, green: 0.98, blue: 0.98, alpha: 1)
-        ctx.setFillColor(background)
-        ctx.fill(CGRect(origin: .zero, size: size))
-
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        content.draw(in: CGRect(origin: .zero, size: size))
-        NSGraphicsContext.restoreGraphicsState()
-
-        guard let image = ctx.makeImage() else { return nil }
-        return NSBitmapImageRep(cgImage: image)
     }
 
     /// Frames the settings content inside a macOS-style window (title bar with
