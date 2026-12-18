@@ -1,8 +1,83 @@
 import AppKit
 
 final class PopupPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    // Allows selecting/copying text in the result. The panel is still a
+    // non-activating panel, so the frontmost app stays active.
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+}
+
+/// Borderless toolbar button that accepts the very first click and works
+/// inside a non-activating panel.
+final class PopupIconButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Pill-shaped action button with hover and pressed feedback.
+final class PillButton: NSButton {
+    var normalBackground: NSColor = .clear { didSet { refreshBackground() } }
+    var hoverBackground: NSColor = .clear
+    var pressedBackground: NSColor = .clear
+
+    private var isHovered = false
+    private var isPressed = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Needed for reliable hover tracking while the popup is shown over an
+        // inactive app.
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        refreshBackground()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+        refreshBackground()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        refreshBackground()
+        super.mouseDown(with: event)
+        isPressed = false
+        isHovered = bounds.contains(convert(event.locationInWindow, from: nil))
+        refreshBackground()
+    }
+
+    private func refreshBackground() {
+        let color = isPressed ? pressedBackground : (isHovered ? hoverBackground : normalBackground)
+        layer?.backgroundColor = color.cgColor
+    }
 }
 
 /// The floating card shown next to the selected text.
@@ -35,18 +110,18 @@ final class PopupContentView: NSVisualEffectView {
     private var scrollToBottomRequested = false
 
     // Header toolbar
-    private let pinButton = NSButton()
-    private let copyButton = NSButton()
-    private let replaceButton = NSButton()
-    private let googleButton = NSButton()
-    private let closeButton = NSButton()
+    private let pinButton = PopupIconButton()
+    private let copyButton = PopupIconButton()
+    private let replaceButton = PopupIconButton()
+    private let googleButton = PopupIconButton()
+    private let closeButton = PopupIconButton()
     private let separator = NSView()
 
     // Ask state
     private let snippetLabel = NSTextField(wrappingLabelWithString: "")
-    private let translateButton = NSButton()
-    private let explainButton = NSButton()
-    private let googleAskButton = NSButton()
+    private let translateButton = PillButton()
+    private let explainButton = PillButton()
+    private let googleAskButton = PillButton()
 
     // Loading state
     private let spinner = NSProgressIndicator()
@@ -110,7 +185,7 @@ final class PopupContentView: NSVisualEffectView {
         loadingLabel.alignment = .center
 
         textView.isEditable = false
-        textView.isSelectable = false
+        textView.isSelectable = true
         textView.drawsBackground = false
         textView.isRichText = false
         textView.textContainerInset = .zero
@@ -150,7 +225,7 @@ final class PopupContentView: NSVisualEffectView {
         button.action = action
     }
 
-    private func configurePillButton(_ button: NSButton, title: String, action: Selector) {
+    private func configurePillButton(_ button: PillButton, title: String, action: Selector) {
         button.isBordered = false
         button.wantsLayer = true
         button.layer?.cornerRadius = 6
@@ -174,9 +249,36 @@ final class PopupContentView: NSVisualEffectView {
         // Lighten accent text on dark surfaces so the tinted button stays legible.
         let accentText = isDark ? (accent.blended(withFraction: 0.38, of: .white) ?? accent) : accent
 
-        stylePill(translateButton, title: "翻译", background: accent, foreground: .white, font: pillFont)
-        stylePill(explainButton, title: "解释", background: accent.withAlphaComponent(isDark ? 0.22 : 0.15), foreground: accentText, font: pillFont)
-        stylePill(googleAskButton, title: "Google", background: NSColor.labelColor.withAlphaComponent(0.07), foreground: .labelColor, font: pillFont)
+        let translateHover = accent.blended(withFraction: 0.12, of: .white) ?? accent
+        let translatePressed = accent.blended(withFraction: 0.14, of: .black) ?? accent
+        stylePill(
+            translateButton,
+            title: "翻译",
+            normal: accent,
+            hover: translateHover,
+            pressed: translatePressed,
+            foreground: .white,
+            font: pillFont
+        )
+        stylePill(
+            explainButton,
+            title: "解释",
+            normal: accent.withAlphaComponent(isDark ? 0.22 : 0.15),
+            hover: accent.withAlphaComponent(isDark ? 0.32 : 0.24),
+            pressed: accent.withAlphaComponent(isDark ? 0.42 : 0.34),
+            foreground: accentText,
+            font: pillFont
+        )
+        let neutral = NSColor.labelColor
+        stylePill(
+            googleAskButton,
+            title: "Google",
+            normal: neutral.withAlphaComponent(0.07),
+            hover: neutral.withAlphaComponent(0.13),
+            pressed: neutral.withAlphaComponent(0.22),
+            foreground: .labelColor,
+            font: pillFont
+        )
 
         pinButton.contentTintColor = isPinned ? accentText : .secondaryLabelColor
         separator.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.45).cgColor
@@ -187,9 +289,12 @@ final class PopupContentView: NSVisualEffectView {
         applyStyle()
     }
 
-    private func stylePill(_ button: NSButton, title: String, background: NSColor, foreground: NSColor, font: NSFont) {
+    private func stylePill(_ button: PillButton, title: String, normal: NSColor, hover: NSColor, pressed: NSColor, foreground: NSColor, font: NSFont) {
         button.wantsLayer = true
-        button.layer?.backgroundColor = background.cgColor
+        button.layer?.cornerRadius = 6
+        button.normalBackground = normal
+        button.hoverBackground = hover
+        button.pressedBackground = pressed
         button.attributedTitle = NSAttributedString(string: title, attributes: [
             .font: font,
             .foregroundColor: foreground

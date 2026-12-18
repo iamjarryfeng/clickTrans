@@ -136,6 +136,76 @@ final class AIClient {
         return task
     }
 
+    /// Validates unsaved settings from the Settings window by sending a tiny
+    /// non-streaming request with the given credentials.
+    static func testConnection(
+        baseURL: String,
+        apiKey: String,
+        model: String,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else {
+            completion(.failure(AIError.missingAPIKey))
+            return
+        }
+        var base = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if base.isEmpty { base = "https://api.anthropic.com" }
+        while base.hasSuffix("/") { base.removeLast() }
+        let endpoint = base.hasSuffix("/v1") ? base + "/messages" : base + "/v1/messages"
+        guard let url = URL(string: endpoint) else {
+            completion(.failure(AIError.invalidURL(baseURL)))
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        let host = (url.host ?? "").lowercased()
+        if host.contains("anthropic.com") || key.hasPrefix("sk-ant-") {
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+        } else {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        let modelName = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body: [String: Any] = [
+            "model": modelName.isEmpty ? "claude-opus-5-5" : modelName,
+            "max_tokens": 16,
+            "messages": [["role": "user", "content": "ping"]],
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        Task.detached(priority: .userInitiated) {
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    throw AIError.transport("无效的响应")
+                }
+                if http.statusCode >= 400 {
+                    let raw = String(data: data, encoding: .utf8) ?? ""
+                    let message = Self.extractErrorMessage(from: raw) ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
+                    throw AIError.server(status: http.statusCode, message: message)
+                }
+                let reply = Self.extractReplyText(from: data)
+                DispatchQueue.main.async { completion(.success(reply)) }
+            } catch let error as AIError {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            } catch {
+                DispatchQueue.main.async { completion(.failure(AIError.transport(error.localizedDescription))) }
+            }
+        }
+    }
+
+    private static func extractReplyText(from data: Data) -> String {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
+        if let content = json["content"] as? [[String: Any]] {
+            return content.compactMap { $0["text"] as? String }.joined()
+        }
+        return ""
+    }
+
     private static func extractErrorMessage(from raw: String) -> String? {
         guard let data = raw.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

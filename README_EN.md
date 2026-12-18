@@ -39,7 +39,7 @@
 | ⌥ | **Global hotkey** | Press `⌥⌘T` on selected text anytime |
 | ⚡ | **Streaming replies** | SSE streaming with loading / error states and scrolling for long results |
 | 🔁 | **Two-way translation** | Detects the text's language: foreign → native language, native → second language (12 languages built in) |
-| 🔌 | **Bring your own model** | Works with any Anthropic Messages API compatible endpoint (Claude, DeepSeek, relays); API keys stay local |
+| 🔌 | **Bring your own model** | Works with any Anthropic Messages API compatible endpoint (Claude, DeepSeek, relays); API keys stay local, and Settings has a one-click connection test |
 | 🎨 | **Customizable look** | Font size, line spacing, accent color, automatic light / dark mode |
 | 🛠 | **Card toolbar** | Pin, copy result, replace original text, Google search, `Esc` to dismiss |
 | 🚫 | **App blacklist** | Exclude games, image editors, etc. by bundle identifier |

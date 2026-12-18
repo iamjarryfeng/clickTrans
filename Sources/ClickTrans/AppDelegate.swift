@@ -181,8 +181,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func triggerFromHotKey() {
         guard isEnabled, !isBlacklistedFrontApp() else { return }
+        flashStatusIcon()
         captureGeneration += 1
         captureAndShow(at: NSEvent.mouseLocation)
+    }
+
+    /// Brief blink on the menu bar icon as feedback when triggered by hotkey.
+    private func flashStatusIcon() {
+        guard let button = statusItem?.button else { return }
+        button.wantsLayer = true
+        let animation = CAKeyframeAnimation(keyPath: "opacity")
+        animation.values = [1.0, 0.25, 1.0, 0.25, 1.0]
+        animation.keyTimes = [0, 0.18, 0.42, 0.66, 1.0]
+        animation.duration = 0.55
+        button.layer?.add(animation, forKey: "clicktrans.triggerFlash")
     }
 
     // MARK: - Selection via mouse

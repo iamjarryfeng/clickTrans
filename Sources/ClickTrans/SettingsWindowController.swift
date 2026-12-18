@@ -4,6 +4,8 @@ final class SettingsWindowController: NSWindowController {
     private let baseURLField = NSTextField()
     private let apiKeyField = NSSecureTextField()
     private let modelField = NSTextField()
+    private let testButton = NSButton(title: "测试连接", target: nil, action: nil)
+    private let testStatusLabel = NSTextField(labelWithString: "")
     private let nativePopup = NSPopUpButton()
     private let secondPopup = NSPopUpButton()
     private let triggerCheck = NSButton(checkboxWithTitle: "选中文字后弹出操作栏", target: nil, action: nil)
@@ -72,6 +74,16 @@ final class SettingsWindowController: NSWindowController {
         let apiHint = hint("支持 Anthropic Messages API 及兼容端点（如 DeepSeek 的 https://api.deepseek.com/anthropic）。\nAPI Key 保存在 ~/.config/clicktrans/config.json（仅当前用户可读）。")
         apiHint.widthAnchor.constraint(equalToConstant: 510).isActive = true
         stack.addArrangedSubview(apiHint)
+
+        testButton.bezelStyle = .rounded
+        testButton.target = self
+        testButton.action = #selector(testConnection)
+        testStatusLabel.font = .systemFont(ofSize: 12)
+        testStatusLabel.textColor = .secondaryLabelColor
+        testStatusLabel.lineBreakMode = .byTruncatingTail
+        testStatusLabel.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        testStatusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        stack.addArrangedSubview(row("", horizontal([testButton, testStatusLabel])))
 
         // Language
         stack.addArrangedSubview(sectionTitle("语言"))
@@ -236,6 +248,31 @@ final class SettingsWindowController: NSWindowController {
 
     @objc private func sliderChanged() {
         updateSliderLabels()
+    }
+
+    @objc private func testConnection() {
+        let baseURL = baseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let apiKey = apiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        testButton.isEnabled = false
+        testStatusLabel.textColor = .secondaryLabelColor
+        testStatusLabel.toolTip = nil
+        testStatusLabel.stringValue = "正在测试…"
+        AIClient.testConnection(baseURL: baseURL, apiKey: apiKey, model: model) { [weak self] result in
+            guard let self else { return }
+            self.testButton.isEnabled = true
+            switch result {
+            case .success:
+                self.testStatusLabel.textColor = .systemGreen
+                self.testStatusLabel.stringValue = "✓ 连接成功，模型已响应"
+                self.testStatusLabel.toolTip = nil
+            case .failure(let error):
+                let message = error.localizedDescription
+                self.testStatusLabel.textColor = .systemRed
+                self.testStatusLabel.stringValue = "✗ " + message
+                self.testStatusLabel.toolTip = message
+            }
+        }
     }
 
     @objc private func cancel() {
